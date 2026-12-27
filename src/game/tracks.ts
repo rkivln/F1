@@ -130,6 +130,82 @@ function getControlPoints(id: TrackId): { points: THREE.Vector3[]; width: number
       ],
     };
   }
+  if (id === 'silverstone') {
+    // Silverstone GP — flowing high-speed British airfield classic (Copse, Maggotts-Becketts, Hangar Straight, Stowe, Club)
+    return {
+      width: 16.0,
+      treeDensity: 340,
+      drs: [[0.14, 0.28], [0.54, 0.70]],
+      points: [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0, -210),
+        new THREE.Vector3(65, 0.4, -310),     // Abbey / Farm
+        new THREE.Vector3(145, 0.8, -280),    // Village / The Loop
+        new THREE.Vector3(210, 1.0, -345),    // Wellington Straight
+        new THREE.Vector3(345, 1.2, -395),
+        new THREE.Vector3(415, 1.0, -330),    // Brooklands / Luffield
+        new THREE.Vector3(395, 0.6, -245),
+        new THREE.Vector3(465, 0.8, -175),    // Copse flat-out right
+        new THREE.Vector3(450, 1.2, -45),     // Maggotts
+        new THREE.Vector3(390, 1.6, 20),      // Becketts switchback
+        new THREE.Vector3(440, 1.4, 95),
+        new THREE.Vector3(365, 1.0, 165),     // Chapel -> Hangar Straight
+        new THREE.Vector3(235, 0.6, 290),
+        new THREE.Vector3(110, 0.4, 340),     // Stowe
+        new THREE.Vector3(35, 0.2, 260),      // Vale
+        new THREE.Vector3(18, 0.0, 145),      // Club
+      ],
+    };
+  }
+  if (id === 'monaco') {
+    // Circuit de Monaco — tight harbor street jewel with Casino climb, hairpin, tunnel & Swimming Pool
+    return {
+      width: 11.8,
+      treeDensity: 240,
+      drs: [[0.02, 0.14]],
+      points: [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 0.5, -145),      // Sainte Devote climb
+        new THREE.Vector3(55, 6.5, -230),     // Beau Rivage
+        new THREE.Vector3(135, 10.5, -245),   // Casino Square
+        new THREE.Vector3(205, 8.5, -210),    // Mirabeau
+        new THREE.Vector3(225, 4.5, -155),    // Fairmont Hairpin
+        new THREE.Vector3(175, 2.0, -110),
+        new THREE.Vector3(250, 1.0, -65),     // Portier
+        new THREE.Vector3(305, 0.2, 35),      // Tunnel blast
+        new THREE.Vector3(240, 0.0, 145),     // Nouvelle Chicane
+        new THREE.Vector3(145, 0.0, 185),     // Tabac
+        new THREE.Vector3(85, 0.0, 130),      // Swimming Pool
+        new THREE.Vector3(45, 0.2, 165),      // La Rascasse
+        new THREE.Vector3(12, 0.0, 105),      // Anthony Noghes
+      ],
+    };
+  }
+  if (id === 'interlagos') {
+    // Autódromo José Carlos Pace (Interlagos) — iconic anti-clockwise elevation rollercoaster!
+    return {
+      width: 14.8,
+      treeDensity: 490,
+      drs: [[0.01, 0.15], [0.34, 0.49]],
+      points: [
+        new THREE.Vector3(0, 6.0, 0),
+        new THREE.Vector3(0, 4.5, -195),      // Main straight
+        new THREE.Vector3(-42, -2.5, -265),   // Senna S plunge!
+        new THREE.Vector3(-12, -5.0, -325),
+        new THREE.Vector3(-75, -8.5, -405),   // Curva do Sol
+        new THREE.Vector3(-225, -11.0, -390), // Reta Oposta
+        new THREE.Vector3(-355, -8.0, -295),  // Descida do Lago
+        new THREE.Vector3(-390, -5.5, -180),
+        new THREE.Vector3(-295, -2.0, -125),  // Ferradura
+        new THREE.Vector3(-265, -4.5, -45),   // Laranjinha
+        new THREE.Vector3(-315, -3.5, 45),    // Pinheirinho
+        new THREE.Vector3(-235, -1.5, 115),   // Bico de Pato
+        new THREE.Vector3(-155, -4.0, 165),   // Mergulho
+        new THREE.Vector3(-75, -2.0, 195),    // Juncao
+        new THREE.Vector3(-24, 2.5, 120),     // Subida dos Boxes climb!
+      ],
+    };
+  }
   // Suzuka — Iconic Figure-8 with real overpass crossover bridge!
   return {
     width: 14.6,
@@ -166,7 +242,9 @@ function getControlPoints(id: TrackId): { points: THREE.Vector3[]; width: number
 export function buildTrack(id: TrackId): BuiltTrack {
   const cfg = getControlPoints(id);
   const textures = getTextureLibrary();
-  const noise = new ProceduralNoise(id === 'monza' ? 101 : id === 'spa' ? 202 : 303);
+  const noise = new ProceduralNoise(
+    id === 'monza' ? 101 : id === 'spa' ? 202 : id === 'suzuka' ? 303 : id === 'silverstone' ? 404 : id === 'monaco' ? 505 : 606
+  );
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
@@ -294,7 +372,43 @@ export function buildTrack(id: TrackId): BuiltTrack {
   group.add(trackMesh);
   disposables.push(trackGeo, trackMat);
 
-  // Helper to build edge ribbons (runoff grass/gravel, kerbs, barriers)
+  // Rolling procedural terrain height helper centered dynamically around this circuit!
+  let minTrackY = 0;
+  let sumX = 0;
+  let sumZ = 0;
+  for (const s of samples) {
+    minTrackY = Math.min(minTrackY, s.pos.y);
+    sumX += s.pos.x;
+    sumZ += s.pos.z;
+  }
+  const trackCenterX = sumX / segCount;
+  const trackCenterZ = sumZ / segCount;
+  let maxTrackR = 0;
+  for (const s of samples) {
+    maxTrackR = Math.max(maxTrackR, Math.hypot(s.pos.x - trackCenterX, s.pos.z - trackCenterZ));
+  }
+  const getTerrainHeight = (x: number, z: number) => {
+    const dCenter = Math.hypot(x - trackCenterX, z - trackCenterZ);
+    const hillMask = THREE.MathUtils.smoothstep(dCenter, maxTrackR + 75, maxTrackR + 580);
+    const h = noise.fbm2(x * 0.0022, z * 0.0022, 4) * 115 * hillMask;
+    return minTrackY - 1.4 + Math.max(0, h);
+  };
+
+  // Detect true overpass crossover segments (e.g. Suzuka Figure-8) so we keep the underpass tunnel open!
+  const isOverpassSegment = (idx: number): boolean => {
+    const sp = samples[idx];
+    for (let k = 0; k < segCount; k += 2) {
+      const distIdx = Math.min(Math.abs(k - idx), segCount - Math.abs(k - idx));
+      if (distIdx < 45) continue;
+      const other = samples[k];
+      const dx = sp.pos.x - other.pos.x;
+      const dz = sp.pos.z - other.pos.z;
+      if (dx * dx + dz * dz < 34 * 34 && sp.pos.y - other.pos.y > 4.5) return true;
+    }
+    return false;
+  };
+
+  // Helper to build edge ribbons aligned with track banking (runoff, gravel, kerbs)
   const buildRibbon = (
     offsetInner: number,
     offsetOuter: number,
@@ -314,14 +428,18 @@ export function buildTrack(id: TrackId): BuiltTrack {
       const sp0 = samples[i];
       const sp1 = samples[(i + 1) % segCount];
       if (filter && !filter(sp0)) continue;
-      const p0i = sp0.pos.clone().addScaledVector(sp0.right, sideSign * offsetInner);
-      p0i.y += yOffInner;
-      const p0o = sp0.pos.clone().addScaledVector(sp0.right, sideSign * offsetOuter);
-      p0o.y += yOffOuter;
-      const p1i = sp1.pos.clone().addScaledVector(sp1.right, sideSign * offsetInner);
-      p1i.y += yOffInner;
-      const p1o = sp1.pos.clone().addScaledVector(sp1.right, sideSign * offsetOuter);
-      p1o.y += yOffOuter;
+      const lat0i = sideSign * offsetInner;
+      const lat0o = sideSign * offsetOuter;
+      const lat1i = sideSign * offsetInner;
+      const lat1o = sideSign * offsetOuter;
+      const p0i = sp0.pos.clone().addScaledVector(sp0.right, lat0i);
+      p0i.y += Math.sin(sp0.bank) * clamp(lat0i, -sp0.halfWidth, sp0.halfWidth) + yOffInner;
+      const p0o = sp0.pos.clone().addScaledVector(sp0.right, lat0o);
+      p0o.y += Math.sin(sp0.bank) * clamp(lat0o, -sp0.halfWidth, sp0.halfWidth) + yOffOuter;
+      const p1i = sp1.pos.clone().addScaledVector(sp1.right, lat1i);
+      p1i.y += Math.sin(sp1.bank) * clamp(lat1i, -sp1.halfWidth, sp1.halfWidth) + yOffInner;
+      const p1o = sp1.pos.clone().addScaledVector(sp1.right, lat1o);
+      p1o.y += Math.sin(sp1.bank) * clamp(lat1o, -sp1.halfWidth, sp1.halfWidth) + yOffOuter;
       verts.push(p0i.x, p0i.y, p0i.z, p0o.x, p0o.y, p0o.z, p1i.x, p1i.y, p1i.z, p1o.x, p1o.y, p1o.z);
       for (let k = 0; k < 4; k++) norms.push(0, 1, 0);
       const v0 = (i / segCount) * uvVScale;
@@ -365,9 +483,17 @@ export function buildTrack(id: TrackId): BuiltTrack {
   buildRibbon(hw - 0.15, hw + 1.45, 0.05, 0.08, kerbMat, 220, (s) => s.hasKerbL, -1);
   buildRibbon(hw - 0.15, hw + 1.45, 0.05, 0.08, kerbMat, 220, (s) => s.hasKerbR, 1);
 
-  // Painted FIA run-off asphalt strips (outside white line, authentic Monza/Spa/Suzuka motorsport contrast!)
+  // Painted FIA run-off asphalt strips (circuit-authentic motorsport contrast!)
+  const runoffColorMap: Record<TrackId, number> = {
+    monza: 0x154d37,
+    spa: 0x1d405f,
+    suzuka: 0x3b424c,
+    silverstone: 0x1e3a5f,
+    monaco: 0x2a547e,
+    interlagos: 0x165b33,
+  };
   const runoffMat = new THREE.MeshStandardMaterial({
-    color: id === 'monza' ? 0x154d37 : id === 'spa' ? 0x1d405f : 0x3b424c,
+    color: runoffColorMap[id] ?? 0x3b424c,
     normalMap: textures.asphalt.normalMap,
     normalScale: new THREE.Vector2(0.45, 0.45),
     roughness: 0.72,
@@ -393,7 +519,17 @@ export function buildTrack(id: TrackId): BuiltTrack {
     aoMap: textures.concrete.aoMap,
     roughness: 0.78,
   });
-  disposables.push(gravelMat, concreteMat);
+  const embankmentMat = new THREE.MeshStandardMaterial({
+    color: 0x262a2e,
+    map: textures.concrete.map,
+    normalMap: textures.concrete.normalMap,
+    roughnessMap: textures.concrete.roughnessMap,
+    aoMap: textures.concrete.aoMap,
+    roughness: 0.92,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(gravelMat, concreteMat, embankmentMat);
 
   buildRibbon(hw + 2.35, hw + 6.0, -0.02, -0.1, gravelMat, 140, undefined, -1);
   buildRibbon(hw + 2.35, hw + 6.0, -0.02, -0.1, gravelMat, 140, undefined, 1);
@@ -423,21 +559,34 @@ export function buildTrack(id: TrackId): BuiltTrack {
     const fVerts: number[] = [];
     const fUvs: number[] = [];
     const fIdxs: number[] = [];
+    const sVerts: number[] = [];
+    const sUvs: number[] = [];
+    const sIdxs: number[] = [];
     for (let i = 0; i <= segCount; i++) {
-      const sp = samples[i % segCount];
+      const spIdx = i % segCount;
+      const sp = samples[spIdx];
       const base = sp.pos.clone().addScaledVector(sp.right, sideSign * (hw + 6.0));
-      bVerts.push(base.x, base.y - 0.15, base.z, base.x, base.y + 1.15, base.z);
+      const bankEdgeY = Math.sin(sp.bank) * (sideSign * sp.halfWidth);
+      const topBaseY = base.y + bankEdgeY;
+      bVerts.push(base.x, topBaseY - 0.2, base.z, base.x, topBaseY + 1.15, base.z);
       const u = (i / segCount) * 140;
       bUvs.push(u, 0, u, 1);
 
-      fVerts.push(base.x, base.y + 1.15, base.z, base.x, base.y + 3.45, base.z);
+      fVerts.push(base.x, topBaseY + 1.15, base.z, base.x, topBaseY + 3.45, base.z);
       const fu = (i / segCount) * 280;
       fUvs.push(fu, 0, fu, 1);
+
+      // Solid concrete retaining skirt down to terrain (or shallow deck fascia on overpasses so underpass stays open!)
+      const groundY = getTerrainHeight(base.x, base.z) - 1.2;
+      const skirtBotY = isOverpassSegment(spIdx) ? Math.max(groundY, topBaseY - 1.55) : groundY;
+      sVerts.push(base.x, skirtBotY, base.z, base.x, topBaseY - 0.1, base.z);
+      sUvs.push(u * 0.5, 0, u * 0.5, 1);
     }
     for (let i = 0; i < segCount; i++) {
       const a = i * 2;
       bIdxs.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       fIdxs.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      sIdxs.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(bVerts, 3));
@@ -456,14 +605,23 @@ export function buildTrack(id: TrackId): BuiltTrack {
     fg.computeVertexNormals();
     const fm = new THREE.Mesh(fg, fenceMat);
     group.add(fm);
-    disposables.push(bg, fg);
+
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(sVerts, 3));
+    sg.setAttribute('uv', new THREE.Float32BufferAttribute(sUvs, 2));
+    sg.setIndex(sIdxs);
+    sg.computeVertexNormals();
+    const sm = new THREE.Mesh(sg, embankmentMat);
+    sm.receiveShadow = true;
+    group.add(sm);
+    disposables.push(bg, fg, sg);
   }
 
   // Painted white FIA Starting Grid Boxes along the main straight!
   const gridMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65, polygonOffset: true, polygonOffsetFactor: -2 });
   const gridGeo = new THREE.PlaneGeometry(2.5, 0.22);
   const gridSideGeo = new THREE.PlaneGeometry(0.22, 3.6);
-  for (let g = 0; g < 8; g++) {
+  for (let g = 0; g < 12; g++) {
     const sp = samples[(segCount - 4 - g * 2) % segCount];
     const lat = g % 2 === 0 ? -2.9 : 2.9;
     const p = sp.pos.clone().addScaledVector(sp.right, lat);
@@ -496,7 +654,8 @@ export function buildTrack(id: TrackId): BuiltTrack {
     for (const sideSign of [-1, 1]) {
       if (pIdx >= postCount) break;
       const base = sp.pos.clone().addScaledVector(sp.right, sideSign * (hw + 6.12));
-      pDummy.position.set(base.x, base.y + 1.85, base.z);
+      const bankEdgeY = Math.sin(sp.bank) * (sideSign * sp.halfWidth);
+      pDummy.position.set(base.x, base.y + bankEdgeY + 1.85, base.z);
       pDummy.rotation.set(0, 0, sideSign * -0.06);
       pDummy.scale.set(1, 1, 1);
       pDummy.updateMatrix();
@@ -559,21 +718,15 @@ export function buildTrack(id: TrackId): BuiltTrack {
   }
   disposables.push(drsSignTex, drsSignMat, brk100Tex, brk50Tex, brk100Mat, brk50Mat, signGeo, brkGeo);
 
-  // 5. Rolling Procedural Terrain Ground Plane (stays safely below lowest track point so bridge/dips never clip!)
-  let minTrackY = 0;
-  for (const s of samples) minTrackY = Math.min(minTrackY, s.pos.y);
-  const getTerrainHeight = (x: number, z: number) => {
-    const dCenter = Math.hypot(x - 200, z + 200);
-    const hillMask = THREE.MathUtils.smoothstep(dCenter, 620, 1180);
-    const h = noise.fbm2(x * 0.0022, z * 0.0022, 4) * 115 * hillMask;
-    return minTrackY - 1.4 + Math.max(0, h);
-  };
-  const terrainSize = 2600;
+  // 5. Rolling Procedural Terrain Ground Plane centered on circuit (stays safely below lowest track point!)
+  const terrainSize = 2800;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, 96, 96);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < tPos.count; i++) {
-    tPos.setY(i, getTerrainHeight(tPos.getX(i), tPos.getZ(i)));
+    const wx = tPos.getX(i) + trackCenterX;
+    const wz = tPos.getZ(i) + trackCenterZ;
+    tPos.setY(i, getTerrainHeight(wx, wz));
   }
   terrainGeo.computeVertexNormals();
   const grassMat = new THREE.MeshStandardMaterial({
@@ -584,6 +737,7 @@ export function buildTrack(id: TrackId): BuiltTrack {
     roughness: 0.9,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, grassMat);
+  terrainMesh.position.set(trackCenterX, 0, trackCenterZ);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
   disposables.push(terrainGeo, grassMat);
@@ -819,7 +973,7 @@ export function buildTrack(id: TrackId): BuiltTrack {
     group.add(tower);
   }
 
-  // 9. Suzuka Overpass Support Piers
+  // 9. Suzuka Overpass Support Piers & Monaco Iconic Harbor Tunnel
   if (id === 'suzuka') {
     const pierGeo = new THREE.BoxGeometry(3.2, 15, 2.2);
     for (const sIdx of [490, 515]) {
@@ -837,6 +991,57 @@ export function buildTrack(id: TrackId): BuiltTrack {
       }
     }
     disposables.push(pierGeo);
+  }
+  if (id === 'monaco') {
+    // Concrete Louis II Tunnel canopy + glowing sodium roof light strips (6.2m height clears chase camera cleanly!)
+    const tunVerts: number[] = [];
+    const tunIdxs: number[] = [];
+    const tunStart = 352;
+    const tunEnd = 416;
+    const roofH = 6.2;
+    const wTun = hw + 5.8;
+    let tv = 0;
+    const tunStripGeo = new THREE.BoxGeometry(1.4, 0.2, 4.2);
+    const tunStripMat = new THREE.MeshStandardMaterial({
+      color: 0xffd28a,
+      emissive: 0xffa73b,
+      emissiveIntensity: 2.2,
+      roughness: 0.2,
+    });
+    for (let i = tunStart; i <= tunEnd; i++) {
+      const sp = samples[i % segCount];
+      const pL = sp.pos.clone().addScaledVector(sp.right, -wTun);
+      const pR = sp.pos.clone().addScaledVector(sp.right, wTun);
+      tunVerts.push(
+        pL.x, pL.y, pL.z,
+        pL.x, pL.y + roofH, pL.z,
+        pR.x, pR.y + roofH, pR.z,
+        pR.x, pR.y, pR.z
+      );
+      if (i < tunEnd) {
+        const a = tv;
+        const b = tv + 4;
+        tunIdxs.push(a, a + 1, b, a + 1, b + 1, b);
+        tunIdxs.push(a + 1, a + 2, b + 1, a + 2, b + 2, b + 1);
+        tunIdxs.push(a + 2, a + 3, b + 2, a + 3, b + 3, b + 2);
+      }
+      tv += 4;
+      if (i % 5 === 0) {
+        const strip = new THREE.Mesh(tunStripGeo, tunStripMat);
+        strip.position.set(sp.pos.x, sp.pos.y + roofH - 0.16, sp.pos.z);
+        strip.lookAt(sp.pos.x + sp.tangent.x, sp.pos.y + roofH - 0.16, sp.pos.z + sp.tangent.z);
+        group.add(strip);
+      }
+    }
+    const tunGeo = new THREE.BufferGeometry();
+    tunGeo.setAttribute('position', new THREE.Float32BufferAttribute(tunVerts, 3));
+    tunGeo.setIndex(tunIdxs);
+    tunGeo.computeVertexNormals();
+    const tunMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.85, side: THREE.DoubleSide });
+    const tunMesh = new THREE.Mesh(tunGeo, tunMat);
+    tunMesh.receiveShadow = true;
+    group.add(tunMesh);
+    disposables.push(tunGeo, tunMat, tunStripGeo, tunStripMat);
   }
 
   // 10. REALISTIC BOTANICAL TREES: Tapering Trunks + Crossed Alpha-Cutout Painted Leaf Cluster Canopies w/ SSS!

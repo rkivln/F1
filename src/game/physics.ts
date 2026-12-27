@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CarConfig, TireCompound, WeatherState } from '../types';
+import { CAR_MODELS, type CarConfig, type TireCompound, type WeatherState } from '../types';
 import type { BuiltTrack, ClosestTrackInfo } from './tracks';
 import { clamp, lerp } from '../engine/noise';
 
@@ -106,7 +106,7 @@ export function createPhysicsState(startPos: THREE.Vector3, startYaw: number, tr
     trackIdx,
     s,
     lastS: s,
-    lap: 1,
+    lap: s > 0.5 ? 0 : 1,
     sector: 0,
     lapStartMs: 0,
     currentLapMs: 0,
@@ -152,15 +152,16 @@ export function stepCarPhysics(
   st.onGravel = false;
 
   const comp = COMPOUND_STATS[cfg.tireCompound];
-  const mass = 798; // kg (2026 F1 minimum mass)
+  const modelMeta = CAR_MODELS.find((m) => m.id === (cfg.carModel || 'formula_gp')) || CAR_MODELS[0];
+  const mass = modelMeta.massKg;
   const g = 9.81;
 
-  // Player aerodynamic & chassis setup scaling
+  // Player aerodynamic & chassis setup scaling + car archetype performance profile
   const fw = cfg.setup.frontWing / 11; // 0..1
   const rw = cfg.setup.rearWing / 11;
   const rideLow = (11 - cfg.setup.rideHeight) / 10; // 1 = slammed low
-  const aeroDownforceCoeff = (1.65 + (fw * 0.9 + rw * 1.1) + rideLow * 0.45) * 0.85;
-  const baseDragCoeff = 0.72 + (fw * 0.14 + rw * 0.24);
+  const aeroDownforceCoeff = (1.65 + (fw * 0.9 + rw * 1.1) + rideLow * 0.45) * 0.85 * modelMeta.downforceMult;
+  const baseDragCoeff = (0.72 + (fw * 0.14 + rw * 0.24)) * modelMeta.dragMult;
 
   const info = track.queryClosest(st.pos.x, st.pos.z, st.trackIdx, st.pos.y);
   st.trackIdx = info.index;
@@ -198,7 +199,7 @@ export function stepCarPhysics(
     const onRubberLine = Math.exp(-dLine * dLine * 1.3);
     const localWet = clamp(weather.wetness * (1.0 - onRubberLine * 0.32 * (1 - weather.rainIntensity * 0.6)), 0, 1);
 
-    let surfGrip = lerp(comp.grip, comp.wetGrip, localWet * 0.92);
+    let surfGrip = lerp(comp.grip, comp.wetGrip, localWet * 0.92) * modelMeta.gripMult;
     let rollingDrag = 0.015;
     if (info.surface === 'kerb') {
       surfGrip *= 0.9;
@@ -262,8 +263,8 @@ export function stepCarPhysics(
     const rpmFrac = st.gear > 0 ? clamp((Math.max(0, vFwd) - (st.gear > 1 ? GEAR_SPEEDS[st.gear - 1] * 0.45 : 0)) / gearRatioSpan, 0.24, 1.02) : 0.45;
     st.rpm = lerp(st.rpm, 4200 + rpmFrac * 10600, Math.min(1, h * 18));
 
-    // Powertrain drive force (1000 hp ICE + MGU-K hybrid burst!)
-    const powerW = (760000 + (st.ersDeploying ? 160000 : 0) + (st.drsActive ? 15000 : 0)) * (st.shiftTimer > 0 ? 0.2 : 1.0);
+    // Powertrain drive force (1000 hp ICE + MGU-K hybrid burst + car model power multiplier!)
+    const powerW = (760000 * modelMeta.powerMult + (st.ersDeploying ? 165000 : 0) + (st.drsActive ? 15000 : 0)) * (st.shiftTimer > 0 ? 0.2 : 1.0);
     let fLon = 0;
     if (st.gear === -1) {
       fLon = -input.brake * 12000;
@@ -381,23 +382,28 @@ export function stepCarPhysics(
     -Math.sin(st.yaw) * info.sample.tangent.x + -Math.cos(st.yaw) * info.sample.tangent.z;
   st.wrongWay = st.speedAbs > 6 && headingDot < -0.35;
 
-  // Lap & Sector progression tracking
+  // Lap & Sector progression tracking (monotonic grid lap=0 -> lap=1 across start line)
   st.lastS = st.s;
   st.s = info.sample.s;
   st.sector = st.s < 0.333 ? 0 : st.s < 0.666 ? 1 : 2;
   if (canMove && !st.finished) {
-    st.currentLapMs = Math.max(0, raceClockMs - st.lapStartMs);
-    if (st.lastS > 0.88 && st.s < 0.12 && st.currentLapMs > 15000) {
-      st.lastLapMs = st.currentLapMs;
-      if (st.bestLapMs === 0 || st.lastLapMs < st.bestLapMs) {
-        st.bestLapMs = st.lastLapMs;
-      }
-      st.lapStartMs = raceClockMs;
-      if (st.lap >= totalLaps) {
-        st.finished = true;
-        st.totalTimeMs = raceClockMs;
-      } else {
-        st.lap++;
+    st.currentLapMs = st.lap === 0 ? Math.max(0, raceClockMs) : Math.max(0, raceClockMs - st.lapStartMs);
+    if (st.lastS > 0.85 && st.s < 0.15) {
+      if (st.lap === 0) {
+        st.lap = 1;
+        st.lapStartMs = raceClockMs;
+      } else if (st.currentLapMs > 15000) {
+        st.lastLapMs = st.currentLapMs;
+        if (st.bestLapMs === 0 || st.lastLapMs < st.bestLapMs) {
+          st.bestLapMs = st.lastLapMs;
+        }
+        st.lapStartMs = raceClockMs;
+        if (st.lap >= totalLaps) {
+          st.finished = true;
+          st.totalTimeMs = raceClockMs;
+        } else {
+          st.lap++;
+        }
       }
     }
   }

@@ -267,7 +267,7 @@ export class PostFXPipeline {
 
           // 4. HDR Bloom composite
           if (uEnableBloom > 0.5) {
-            col += texture2D(tBloom, vUv).rgb * 0.36;
+            col += texture2D(tBloom, vUv).rgb * 0.34;
           }
 
           // 5. ACES Filmic Tone Mapping

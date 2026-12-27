@@ -92,8 +92,8 @@ export function applyAutomotivePaintShader(
            gl_FragColor.rgb += uCpFlakeTint * spark * uCpFlake * 0.22 * (0.35 + 0.65 * (1.0 - cpFresnel));
          }
 
-         // Pearlescent edge coat sheen accentuating curved body silhouettes
-         gl_FragColor.rgb += mix(vec3(0.85, 0.92, 1.0), uCpFlakeTint, 0.4) * cpFresnel * 0.085;
+         // Crisp pearlescent clearcoat edge sheen framing curved bodywork against dark track
+         gl_FragColor.rgb += mix(vec3(0.9, 0.94, 1.0), uCpFlakeTint, 0.35) * cpFresnel * 0.14;
 
          // Live animated rain droplets & high-speed airflow streaks on upward bodywork
          float cpWetSurface = clamp(max(uCpRain * 1.15, uCpWetness * 0.65), 0.0, 1.0);

@@ -105,10 +105,10 @@ export function createWetAsphaltMaterial(uniforms: WetAsphaltUniforms): THREE.Sh
         float crackLine = 1.0 - smoothstep(0.0, 0.018, abs(fbm2(vWorldPos.xz * 0.13) - 0.51));
         crackLine *= smoothstep(0.45, 0.72, macroNoise);
 
-        // Darken asphalt along rubbered racing line and aggregate joints
+        // Darken asphalt along rubberized racing line and aggregate joints
         vec3 albedo = baseTex * (0.86 + macroNoise * 0.24);
-        albedo = mix(albedo, albedo * vec3(0.44, 0.44, 0.48), vRubber * 0.68);
-        albedo = mix(albedo, albedo * 0.52, crackLine * 0.42);
+        albedo = mix(albedo, albedo * vec3(0.52, 0.52, 0.56), vRubber * 0.65);
+        albedo = mix(albedo, albedo * 0.55, crackLine * 0.4);
 
         // Subtle painted white track boundary lines along outer edges
         float lineOuter = smoothstep(0.895, 0.91, abs(vEdge)) * (1.0 - smoothstep(0.955, 0.97, abs(vEdge)));
@@ -122,8 +122,8 @@ export function createWetAsphaltMaterial(uniforms: WetAsphaltUniforms): THREE.Sh
         float localWet = clamp(uWetness * (1.12 - dryLineCut * 0.7) + (puddleNoise - 0.45) * 0.68 * uWetness + offLineBias * uWetness, 0.0, 1.0);
         float puddle = smoothstep(0.46, 0.76, localWet) * smoothstep(0.08, 0.3, uWetness);
 
-        // Wet darkening of porous asphalt
-        albedo *= mix(1.0, 0.36, clamp(localWet * 0.85, 0.0, 1.0));
+        // Rich wet darkening of porous asphalt
+        albedo *= mix(1.0, 0.42, clamp(localWet * 0.85, 0.0, 1.0));
 
         // Perturbed surface normal + animated raindrop concentric ripples inside puddles
         vec3 N = normalize(vWorldNormal + vec3(nMap.x * 0.24, 0.0, nMap.y * 0.24) * (1.0 - puddle * 0.9));
@@ -163,11 +163,11 @@ export function createWetAsphaltMaterial(uniforms: WetAsphaltUniforms): THREE.Sh
 
         // Hemisphere ambient IBL approximation
         vec3 hemi = mix(uGroundColor, uSkyColor, N.y * 0.5 + 0.5);
-        vec3 ambient = albedo * hemi * (0.48 + 0.14 * (1.0 - microNoise)) * ao;
+        vec3 ambient = albedo * hemi * (0.56 + 0.14 * (1.0 - microNoise)) * ao;
 
         // Night / storm floodlight soft pool sheen
         float floodSheen = uFloodlights * (0.14 + 0.18 * (0.5 + 0.5 * sin(vWorldPos.x * 0.05) * cos(vWorldPos.z * 0.05)));
-        vec3 color = ambient + albedo * uSunColor * NdotL * 0.85 * ao + spec * (1.0 + puddle * 0.8) + albedo * vec3(1.0, 0.96, 0.88) * floodSheen * ao;
+        vec3 color = ambient + albedo * uSunColor * NdotL * 0.9 * ao + spec * (1.0 + puddle * 0.8) + albedo * vec3(1.0, 0.96, 0.88) * floodSheen * ao;
 
         // Real planar reflection blend (Fresnel Schlick * wetness/puddle + subtle specular track grazing!)
         float fresnelView = pow(1.0 - NdotV, 4.0);

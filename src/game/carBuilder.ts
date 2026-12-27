@@ -450,6 +450,21 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   const chassis = new THREE.Group();
   root.add(chassis);
 
+  // Per-model chassis silhouette multipliers so every car archetype looks unmistakably distinct!
+  const carModel = cfg.carModel || 'formula_gp';
+  const modelPodMul = carModel === 'speed_rocket' ? 0.74 : carModel === 'aero_prototype' ? 1.18 : carModel === 'classic_v10' ? 0.92 : 1.0;
+  const modelWingMul = carModel === 'speed_rocket' ? 0.88 : carModel === 'aero_prototype' ? 1.14 : carModel === 'classic_v10' ? 1.04 : 1.0;
+  const modelNoseStretch = carModel === 'speed_rocket' ? 1.07 : carModel === 'classic_v10' ? 0.92 : 1.0;
+  const modelFinBoost = carModel === 'aero_prototype' ? 1.55 : carModel === 'speed_rocket' ? 0.82 : carModel === 'classic_v10' ? 0.45 : 1.0;
+  const modelTrackMul = carModel === 'aero_prototype' ? 1.05 : carModel === 'classic_v10' ? 1.04 : carModel === 'speed_rocket' ? 0.97 : 1.0;
+  if (carModel === 'classic_v10') {
+    chassis.scale.set(1.03, 1.04, 0.93);
+  } else if (carModel === 'speed_rocket') {
+    chassis.scale.set(0.95, 0.96, 1.05);
+  } else if (carModel === 'aero_prototype') {
+    chassis.scale.set(1.06, 1.0, 1.02);
+  }
+
   const liveryTex = createLiveryTexture(cfg);
   disposables.push(liveryTex);
 
@@ -467,7 +482,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
     metalness: finishParams.metal,
     clearcoat: finishParams.clearcoat,
     clearcoatRoughness: finishParams.ccRough,
-    envMapIntensity: 1.65,
+    envMapIntensity: 1.78,
   });
   applyAutomotivePaintShader(bodyMat, paintRefs, new THREE.Color(cfg.accentColor).lerp(new THREE.Color('#ffffff'), 0.65), `body_${cfg.carbonFinish}`);
 
@@ -477,7 +492,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
     metalness: finishParams.metal,
     clearcoat: finishParams.clearcoat * 0.9,
     clearcoatRoughness: finishParams.ccRough,
-    envMapIntensity: 1.5,
+    envMapIntensity: 1.65,
   });
   applyAutomotivePaintShader(secondaryMat, paintRefs, new THREE.Color('#cbd5e1'), `sec_${cfg.carbonFinish}`);
 
@@ -487,7 +502,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
     metalness: 0.5,
     clearcoat: 1.0,
     clearcoatRoughness: 0.05,
-    envMapIntensity: 1.7,
+    envMapIntensity: 1.78,
   });
 
   const carbonSet = cfg.carbonFinish === 'forged' ? textures.forgedCarbon : textures.carbon;
@@ -497,27 +512,27 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughnessMap: carbonSet.roughnessMap,
     aoMap: carbonSet.aoMap,
-    aoMapIntensity: 0.8,
-    roughness: cfg.carbonFinish === 'matte' ? 0.62 : 0.34,
-    metalness: 0.32,
-    clearcoat: cfg.carbonFinish === 'matte' ? 0.1 : 0.78,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.45,
+    aoMapIntensity: 0.68,
+    roughness: cfg.carbonFinish === 'matte' ? 0.58 : 0.3,
+    metalness: 0.34,
+    clearcoat: cfg.carbonFinish === 'matte' ? 0.12 : 0.85,
+    clearcoatRoughness: 0.1,
+    envMapIntensity: 1.65,
   });
 
   const titaniumMat = new THREE.MeshStandardMaterial({
     color: 0xd0d7e0,
     roughness: 0.22,
     metalness: 0.94,
-    envMapIntensity: 1.6,
+    envMapIntensity: 1.75,
   });
 
   const tireTreadMat = new THREE.MeshStandardMaterial({
     color: 0x16171a,
     normalMap: textures.tireTreadNormal,
-    normalScale: new THREE.Vector2(cfg.tireCompound === 'wet' || cfg.tireCompound === 'inter' ? 1.15 : 0.14, 1.0),
-    roughness: cfg.tireCompound === 'wet' || cfg.tireCompound === 'inter' ? 0.62 : 0.78,
-    metalness: 0.06,
+    normalScale: new THREE.Vector2(cfg.tireCompound === 'wet' || cfg.tireCompound === 'inter' ? 1.15 : 0.16, 1.0),
+    roughness: cfg.tireCompound === 'wet' || cfg.tireCompound === 'inter' ? 0.58 : 0.74,
+    metalness: 0.08,
   });
 
   const sidewallTex = createTireSidewallTexture(cfg.tireCompound);
@@ -664,8 +679,8 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
 
   // Sculpted dorsal shark fin (smooth Bezier extrusion)
   const finShape = new THREE.Shape();
-  const finLen = cfg.aeroStyle === 'shark' ? 1.62 : 1.25;
-  const finH = cfg.aeroStyle === 'shark' ? 0.34 : 0.25;
+  const finLen = (cfg.aeroStyle === 'shark' ? 1.62 : 1.25) * (carModel === 'aero_prototype' ? 1.14 : 1.0);
+  const finH = (cfg.aeroStyle === 'shark' ? 0.34 : 0.25) * modelFinBoost;
   finShape.moveTo(0, 0.28);
   finShape.quadraticCurveTo(finLen * 0.45, 0.32 + finH * 0.5, finLen, 0.2 + finH * 0.65);
   finShape.lineTo(finLen * 0.92, -0.02);
@@ -676,6 +691,40 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   finGeo.rotateY(-Math.PI / 2);
   addMesh(finGeo, secondaryMat, chassis, 0.009, 0.6, 0.22);
 
+  // Archetype-specific hero aero hardware!
+  if (carModel === 'aero_prototype') {
+    // Aggressive twin sidepod vortex fences + overhead delta vane
+    for (const s of [-1, 1]) {
+      const vf = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * 0.78, 0.58, -0.45),
+        new THREE.Vector3(s * 0.92, 0.56, 0.25),
+        new THREE.Vector3(s * 0.72, 0.44, 0.95),
+      ]);
+      addMesh(new THREE.TubeGeometry(vf, 14, 0.02, 6, false), accentMat);
+      addMesh(buildSweptAirfoil(0.28, 0.22, 0.1, 0.06, 0.06, 0.02, 0.26, 6), accentMat, chassis, s * 0.96, 0.35, -0.62, 0, s * 0.2, s * 0.35);
+    }
+    addMesh(buildSweptAirfoil(1.38, 0.11, 0.16, 0.04, 0.08, 0.04, 0.16, 12), accentMat, chassis, 0, 1.09, 1.25);
+  } else if (carModel === 'speed_rocket') {
+    // Low-drag streamlined nose pitot splitter + rear aero tail fairing
+    addMesh(new THREE.CylinderGeometry(0.012, 0.028, 0.52 * modelNoseStretch, 8), titaniumMat, chassis, 0, 0.2, -2.74, Math.PI / 2, 0, 0);
+    for (const s of [-1, 1]) {
+      addMesh(buildSweptAirfoil(0.22, 0.48, 0.08, 0.01, 0.08, 0.0, 0.02, 6), accentMat, chassis, s * 0.42, 0.3, 1.55);
+    }
+  } else if (carModel === 'classic_v10') {
+    // Tall retro airbox chimney + twin side cooling horns (iconic mid-2000s V10 silhouette!)
+    addMesh(new THREE.CylinderGeometry(0.11, 0.145, 0.28, 16), bodyMat, chassis, 0, 0.97, 0.06);
+    for (const s of [-1, 1]) {
+      const horn = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * 0.28, 0.58, 0.18),
+        new THREE.Vector3(s * 0.4, 0.72, 0.48),
+        new THREE.Vector3(s * 0.32, 0.62, 0.85),
+      ]);
+      addMesh(new THREE.TubeGeometry(horn, 10, 0.028, 8, false), accentMat);
+      // Twin chrome retro exhaust chimneys peeking out of sidepod deck
+      addMesh(new THREE.CylinderGeometry(0.036, 0.044, 0.24, 12), titaniumMat, chassis, s * 0.46, 0.52, 0.78, 0.55, 0, s * -0.18);
+    }
+  }
+
   // Recessed Airbox Intake Scoop + T-Cam Wings
   addMesh(new THREE.CylinderGeometry(0.115, 0.135, 0.22, 20), carbonMat, chassis, 0, 0.85, 0.14, Math.PI / 2, 0, 0);
   addMesh(new THREE.CylinderGeometry(0.088, 0.088, 0.16, 18), new THREE.MeshBasicMaterial({ color: 0x050608 }), chassis, 0, 0.85, 0.08, Math.PI / 2, 0, 0);
@@ -684,7 +733,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   addMesh(new THREE.CylinderGeometry(0.018, 0.026, 0.13, 10), carbonMat, chassis, 0, 0.97, 0.08);
 
   // 4. CONTINUOUS LOFTED COANDA DOWNWASH SIDEPODS (Left & Right!)
-  const podScale = cfg.aeroStyle === 'slim' ? 0.84 : cfg.aeroStyle === 'shark' ? 1.12 : 1.0;
+  const podScale = (cfg.aeroStyle === 'slim' ? 0.84 : cfg.aeroStyle === 'shark' ? 1.12 : 1.0) * modelPodMul;
   for (const s of [-1, 1]) {
     const podStations: SuperEllipseStation[] = [
       { z: -0.78, cx: s * 0.6,  cy: 0.43, rx: 0.25 * podScale, ryTop: 0.15, ryBot: 0.09, expTop: 0.72, expBot: 1.1 }, // Sculpted high-undercut inlet
@@ -769,7 +818,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   }
 
   // 7. SWEPT MULTI-ELEMENT GULLWING FRONT WING (4 Cambered Airfoils + Sculpted Curved Endplates!)
-  const fwSpan = cfg.frontWingStyle === 'high' ? 2.04 : cfg.frontWingStyle === 'low' ? 1.9 : 1.98;
+  const fwSpan = (cfg.frontWingStyle === 'high' ? 2.04 : cfg.frontWingStyle === 'low' ? 1.9 : 1.98) * modelWingMul;
   const fwChord = cfg.frontWingStyle === 'high' ? 0.23 : cfg.frontWingStyle === 'low' ? 0.16 : 0.2;
   const fwTwist = cfg.frontWingStyle === 'high' ? 0.26 : cfg.frontWingStyle === 'low' ? 0.09 : 0.17;
   // Mainplane + 3 cascading flaps with graceful rearward sweep & gullwing center drop
@@ -795,9 +844,9 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   }
 
   // 8. SCULPTED SWAN-NECK REAR WING + CAMBERED AIRFOIL + ANIMATED DRS FLAP!
-  const rwSpan = cfg.rearWingStyle === 'high' ? 1.06 : cfg.rearWingStyle === 'low' ? 0.96 : 1.01;
-  const rwDepth = cfg.rearWingStyle === 'high' ? 0.32 : cfg.rearWingStyle === 'low' ? 0.21 : 0.26;
-  const rwPitch = cfg.rearWingStyle === 'high' ? 0.28 : cfg.rearWingStyle === 'low' ? 0.1 : 0.19;
+  const rwSpan = (cfg.rearWingStyle === 'high' ? 1.06 : cfg.rearWingStyle === 'low' ? 0.96 : 1.01) * modelWingMul;
+  const rwDepth = (cfg.rearWingStyle === 'high' ? 0.32 : cfg.rearWingStyle === 'low' ? 0.21 : 0.26) * (carModel === 'speed_rocket' ? 0.78 : carModel === 'aero_prototype' ? 1.18 : 1.0);
+  const rwPitch = (cfg.rearWingStyle === 'high' ? 0.28 : cfg.rearWingStyle === 'low' ? 0.1 : 0.19) * (carModel === 'speed_rocket' ? 0.58 : carModel === 'aero_prototype' ? 1.2 : 1.0);
 
   // Curved swan-neck pylons arching over the rear mainplane
   for (const s of [-1, 1]) {
@@ -833,11 +882,12 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   addMesh(buildSweptAirfoil(rwSpan * 0.97, 0.06, 0.12, 0.02, 0.04, -0.01, rwPitch + 0.24, 12), accentMat, drsFlap, 0, 0.025, 0.04);
 
   // 9. STREAMLINED WISHBONES + LATHED ROUNDED-SHOULDER PIRELLI TIRES + FORGED RIMS + DRILLED ROTORS!
+  const zWScale = carModel === 'classic_v10' ? 0.93 : carModel === 'speed_rocket' ? 1.04 : 1.0;
   const wheelDefs = [
-    { x: -0.92, z: -1.72, radius: 0.365, width: 0.32, isFront: true },
-    { x: 0.92,  z: -1.72, radius: 0.365, width: 0.32, isFront: true },
-    { x: -0.96, z: 1.54,  radius: 0.37,  width: 0.42, isFront: false },
-    { x: 0.96,  z: 1.54,  radius: 0.37,  width: 0.42, isFront: false },
+    { x: -0.92 * modelTrackMul, z: -1.72 * zWScale, radius: 0.365, width: 0.32, isFront: true },
+    { x: 0.92 * modelTrackMul,  z: -1.72 * zWScale, radius: 0.365, width: 0.32, isFront: true },
+    { x: -0.96 * modelTrackMul, z: 1.54 * zWScale,  radius: 0.37,  width: 0.42, isFront: false },
+    { x: 0.96 * modelTrackMul,  z: 1.54 * zWScale,  radius: 0.37,  width: 0.42, isFront: false },
   ];
 
   const wheels: THREE.Object3D[] = [];
@@ -976,7 +1026,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
     addMesh(new THREE.CylinderGeometry(0.048, 0.062, 0.08, 12), accentMat, spinGroup, rimX + side * 0.022, 0, 0, 0, 0, Math.PI / 2);
   }
 
-  // Forward atmospheric beam (visible subtly in heavy rain/night)
+  // Forward atmospheric beam (disabled in daylight/drizzle to avoid grey cone occlusion)
   const coneGeo = new THREE.ConeGeometry(2.4, 14, 18, 1, true);
   coneGeo.translate(0, -7, 0);
   coneGeo.rotateX(Math.PI / 2);
@@ -990,6 +1040,7 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
   });
   const headlightCone = new THREE.Mesh(coneGeo, coneMat);
   headlightCone.position.set(0, 0.32, -2.55);
+  headlightCone.visible = false;
   chassis.add(headlightCone);
   disposables.push(coneGeo, coneMat);
 
@@ -1030,7 +1081,9 @@ export function buildF1Car(cfg: CarConfig, castShadow = true): BuiltF1Car {
         const thresh = 0.62 + i * 0.085;
         shiftLedMats[i].emissiveIntensity = p.rpmRatio >= thresh ? 3.2 : 0.08;
       }
-      coneMat.opacity = p.rainMode ? 0.04 : 0;
+      // Only show forward light haze minimally in true dark/night conditions; keep off in daylight/drizzle
+      headlightCone.visible = false;
+      coneMat.opacity = 0;
     },
     dispose: () => {
       for (const d of disposables) d.dispose();

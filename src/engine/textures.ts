@@ -91,9 +91,9 @@ function generateAsphalt(size = 512): PBRTextureSet {
       h[y * size + x] = height;
 
       // Rich charcoal-granite tarmac with bright quartz aggregate flecks
-      const sparkle = fine > 0.965 ? 36 : 0;
-      const lum = clamp(Math.round(42 + fbm * 22 + grit * 26 + fine * 14 + sparkle), 22, 165);
-      const warm = fine > 0.85 ? 4 : 0;
+      const sparkle = fine > 0.962 ? 42 : 0;
+      const lum = clamp(Math.round(52 + fbm * 24 + grit * 26 + fine * 14 + sparkle), 30, 172);
+      const warm = fine > 0.85 ? 3 : 0;
       const idx = (y * size + x) * 4;
       iAlb.data[idx] = clamp(lum + warm, 0, 255);
       iAlb.data[idx + 1] = lum;

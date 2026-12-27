@@ -1,13 +1,18 @@
 // Core APEX // GP Race Simulation Orchestrator
 import * as THREE from 'three';
 import {
+  AI_DIFFICULTIES,
+  CAR_MODELS,
+  FIA_POINTS,
   LIVERY_PRESETS,
+  type AIDifficulty,
   type CameraMode,
   type CarConfig,
   type GameMode,
   type GraphicsSettings,
   type NetCarState,
   type NetRoomState,
+  type RaceMode,
   type StandingEntry,
   type TelemetrySnapshot,
   type TimeOfDay,
@@ -36,7 +41,10 @@ interface RacerEntity {
   kind: 'player1' | 'player2' | 'ai' | 'remote';
   aiSkill: number;
   aiLane: number;
+  eliminated: boolean;
+  elimOrder: number;
   targetRemote?: NetCarState;
+  lastRemoteAt?: number;
 }
 
 export interface RaceCallbacks {
@@ -51,7 +59,10 @@ export interface RaceCallbacks {
   onFinish?: (standings: StandingEntry[]) => void;
 }
 
-const AI_NAMES = ['VERSTAPPEN', 'LECLERC', 'NORRIS', 'HAMILTON', 'PIASTRI', 'ALONSO', 'RUSSELL', 'SAINZ'];
+const AI_NAMES = [
+  'VERSTAPPEN', 'LECLERC', 'NORRIS', 'HAMILTON', 'PIASTRI', 'ALONSO',
+  'RUSSELL', 'SAINZ', 'ANTONEL', 'TSUNODA', 'ALBON', 'GASLY',
+];
 
 export class RaceEngine {
   public scene = new THREE.Scene();
@@ -68,15 +79,24 @@ export class RaceEngine {
   private postfx: PostFXPipeline;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
+  private carHeroLight: THREE.PointLight;
   private racers: RacerEntity[] = [];
   private cameraMode: CameraMode = 'chase';
   private gameMode: GameMode = 'solo';
+  private raceMode: RaceMode = 'grand_prix';
+  private aiDifficulty: AIDifficulty = 'pro';
+  private aiAggression = 0.62;
   private totalLaps = 3;
   private raceClockMs = 0;
   private countdownTimer = 0;
   private countdownStage = 0;
   private racingActive = false;
   private finishReported = false;
+  private elimCountdownSec = 26;
+  private elimCounter = 0;
+  private pitTimerSec = 0;
+  private statusBanner = '';
+  private statusBannerTimer = 0;
   private keys = new Set<string>();
   private drsQueuedP1 = false;
   private drsQueuedP2 = false;
@@ -136,6 +156,10 @@ export class RaceEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
+    // Subtle short-range hero fill light tracking the player car so wings, livery & tires pop on dark tarmac
+    this.carHeroLight = new THREE.PointLight(0xfff4e6, 8, 10.5, 2.0);
+    this.scene.add(this.carHeroLight);
+
     this.scene.fog = new THREE.FogExp2('#9ab2cc', 0.00055);
 
     this.boundKeyDown = (e) => {
@@ -150,6 +174,7 @@ export class RaceEngine {
       if (e.code === 'KeyC') this.cycleCamera();
       if (e.code === 'KeyR') this.resetPlayerToTrack();
       if (e.code === 'KeyG') this.manualGears = !this.manualGears;
+      if (e.code === 'KeyP') this.triggerPitBox();
     };
     this.boundKeyUp = (e) => {
       this.keys.delete(e.code);
@@ -183,6 +208,19 @@ export class RaceEngine {
     p1.phys.yawRate = 0;
   }
 
+  public triggerPitBox(): void {
+    if (!this.racingActive || this.pitTimerSec > 0) return;
+    const p1 = this.racers.find((r) => r.kind === 'player1');
+    if (!p1 || p1.eliminated || p1.phys.finished) return;
+    this.pitTimerSec = 1.6;
+    p1.phys.tireWear = [1, 1, 1, 1];
+    p1.phys.tireTemp = [84, 84, 86, 86];
+    p1.phys.brakeHeat = 0;
+    p1.phys.ersCharge = Math.min(1, p1.phys.ersCharge + 0.45);
+    this.statusBanner = 'BOX BOX — FRESH TIRES & COOLING';
+    this.statusBannerTimer = 2.4;
+  }
+
   public startSession(opts: {
     trackId: TrackId;
     weatherMode: WeatherMode;
@@ -190,6 +228,8 @@ export class RaceEngine {
     laps: number;
     aiCount: number;
     gameMode: GameMode;
+    raceMode?: RaceMode;
+    difficulty?: AIDifficulty;
     playerCar: CarConfig;
     room?: NetRoomState | null;
   }): void {
@@ -202,13 +242,23 @@ export class RaceEngine {
     this.scene.add(this.track.group);
 
     this.gameMode = opts.gameMode;
-    this.totalLaps = opts.laps;
+    this.raceMode = opts.raceMode || opts.room?.raceMode || 'grand_prix';
+    this.aiDifficulty = opts.difficulty || opts.room?.difficulty || 'pro';
+    const diffSpec = AI_DIFFICULTIES.find((d) => d.id === this.aiDifficulty) || AI_DIFFICULTIES[1];
+    this.aiAggression = this.raceMode === 'sprint' ? Math.min(1, diffSpec.aggression + 0.15) : diffSpec.aggression;
+
+    this.totalLaps = this.raceMode === 'sprint' ? Math.min(2, opts.laps) : opts.laps;
     this.weather.setConfig(opts.weatherMode, opts.timeOfDay, true);
     this.raceClockMs = 0;
     this.countdownTimer = 0;
     this.countdownStage = 0;
     this.racingActive = false;
     this.finishReported = false;
+    this.elimCountdownSec = 26;
+    this.elimCounter = 0;
+    this.pitTimerSec = 0;
+    this.statusBanner = '';
+    this.statusBannerTimer = 0;
     this.track.setStartLights(0, false);
 
     // Assemble starting grid list
@@ -259,17 +309,25 @@ export class RaceEngine {
       }
     }
 
-    const aiNum = opts.gameMode === 'multiplayer' ? (opts.room?.aiCount ?? opts.aiCount) : opts.aiCount;
+    const aiNum =
+      this.raceMode === 'time_trial'
+        ? 0
+        : opts.gameMode === 'multiplayer'
+          ? (opts.room?.aiCount ?? opts.aiCount)
+          : opts.aiCount;
     for (let i = 0; i < aiNum; i++) {
       const preset = LIVERY_PRESETS[(i + 1) % LIVERY_PRESETS.length];
+      const modelPick = CAR_MODELS[i % CAR_MODELS.length].id;
+      const skillJitter = (1 - (i / Math.max(1, aiNum)) * diffSpec.skillSpread);
       gridConfigs.push({
         id: `ai_${i}`,
         kind: 'ai',
         config: {
           ...opts.playerCar,
           id: `ai_${i}`,
+          carModel: modelPick,
           driverName: AI_NAMES[i % AI_NAMES.length],
-          number: [1, 16, 4, 44, 81, 14, 63, 55][i % 8],
+          number: [1, 16, 4, 44, 81, 14, 63, 55, 12, 22, 23, 10][i % 12],
           teamName: preset.team,
           liveryPreset: preset.id,
           primaryColor: preset.primary,
@@ -281,7 +339,7 @@ export class RaceEngine {
           visorColor: preset.visor,
           tireCompound: opts.weatherMode === 'heavy_storm' ? 'wet' : opts.weatherMode === 'light_rain' ? 'inter' : i % 2 === 0 ? 'soft' : 'medium',
         },
-        skill: 0.85 + (i % 4) * 0.048,
+        skill: diffSpec.skillBase * (0.97 + skillJitter * 0.06),
         lane: ((i % 3) - 1) * 1.4,
       });
     }
@@ -309,6 +367,8 @@ export class RaceEngine {
         kind: g.kind,
         aiSkill: g.skill,
         aiLane: g.lane,
+        eliminated: false,
+        elimOrder: 0,
       });
     });
 
@@ -318,12 +378,22 @@ export class RaceEngine {
     this.camPosSmooth2.copy(this.camPosSmooth);
     this.camLookSmooth2.copy(this.camLookSmooth);
     this.audio.unlock();
-    this.callbacks.onCountdown?.(5, 'FORMATION');
+    const bannerMap: Record<RaceMode, string> = {
+      grand_prix: 'FORMATION',
+      sprint: 'SPRINT SHOOTOUT',
+      time_trial: 'TIME TRIAL',
+      elimination: 'KNOCKOUT RACE',
+      championship: 'CHAMPIONSHIP',
+    };
+    this.callbacks.onCountdown?.(5, bannerMap[this.raceMode] || 'FORMATION');
   }
 
   public applyRemoteState(st: NetCarState): void {
     const entity = this.racers.find((r) => r.kind === 'remote' && r.id === st.id);
-    if (entity) entity.targetRemote = st;
+    if (entity) {
+      entity.targetRemote = st;
+      entity.lastRemoteAt = performance.now();
+    }
   }
 
   public applySyncedWeather(w: WeatherState): void {
@@ -475,8 +545,8 @@ export class RaceEngine {
     let desiredPos = new THREE.Vector3();
     let desiredLook = new THREE.Vector3();
     if (this.cameraMode === 'chase') {
-      desiredPos.copy(p.pos).addScaledVector(fwd, -7.2 - speedRatio * 0.9).add(new THREE.Vector3(0, 2.75 + speedRatio * 0.25, 0));
-      desiredLook.copy(p.pos).addScaledVector(fwd, 9.5).add(new THREE.Vector3(0, 1.1, 0));
+      desiredPos.copy(p.pos).addScaledVector(fwd, -6.9 - speedRatio * 0.85).add(new THREE.Vector3(0, 2.95 + speedRatio * 0.25, 0));
+      desiredLook.copy(p.pos).addScaledVector(fwd, 8.8).add(new THREE.Vector3(0, 0.95, 0));
       smoothPos.lerp(desiredPos, Math.min(1, dt * 8.8));
       smoothLook.lerp(desiredLook, Math.min(1, dt * 12.0));
     } else if (this.cameraMode === 'tcam') {
@@ -498,11 +568,24 @@ export class RaceEngine {
     }
 
     cam.position.copy(smoothPos);
-    // Keep camera strictly ABOVE the track surface so hills/crests NEVER swallow or hide the car!
+    // Keep camera strictly ABOVE the track surface AND inside barriers so nothing ever hides or occludes the car!
     if (this.track) {
-      const camTrack = this.track.queryClosest(cam.position.x, cam.position.z, p.trackIdx, cam.position.y);
-      const minCamY = this.cameraMode === 'chase' ? camTrack.height + 1.55 : camTrack.height + 0.65;
+      const camTrack = this.track.queryClosest(cam.position.x, cam.position.z, p.trackIdx, p.pos.y);
+      if (this.cameraMode === 'chase' || this.cameraMode === 'orbit') {
+        const maxCamLat = camTrack.sample.halfWidth + 4.35;
+        if (Math.abs(camTrack.lateral) > maxCamLat) {
+          const pull = Math.abs(camTrack.lateral) - maxCamLat;
+          cam.position.addScaledVector(camTrack.sample.right, -Math.sign(camTrack.lateral) * pull);
+        }
+      }
+      const clampedTrack = this.track.queryClosest(cam.position.x, cam.position.z, camTrack.index, p.pos.y);
+      const minCamY = this.cameraMode === 'chase' ? Math.max(clampedTrack.height, p.pos.y) + 1.85 : clampedTrack.height + 0.65;
       if (cam.position.y < minCamY) cam.position.y = minCamY;
+      // Keep chase camera comfortably beneath Monaco's Louis II tunnel roof!
+      if (this.track.id === 'monaco' && clampedTrack.sample.s >= 0.54 && clampedTrack.sample.s <= 0.66) {
+        const maxTunY = clampedTrack.height + 5.1;
+        if (cam.position.y > maxTunY) cam.position.y = maxTunY;
+      }
     }
     if (this.screenShake > 0.005 && racer.kind === 'player1') {
       cam.position.x += (Math.random() - 0.5) * this.screenShake;
@@ -512,7 +595,17 @@ export class RaceEngine {
   }
 
   private getStandings(): StandingEntry[] {
+    let fastestMs = Infinity;
+    let fastestId = '';
+    for (const r of this.racers) {
+      if (r.phys.bestLapMs > 0 && r.phys.bestLapMs < fastestMs) {
+        fastestMs = r.phys.bestLapMs;
+        fastestId = r.id;
+      }
+    }
     const sorted = [...this.racers].sort((a, b) => {
+      if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+      if (a.eliminated && b.eliminated) return b.elimOrder - a.elimOrder;
       if (a.phys.finished && b.phys.finished) return a.phys.totalTimeMs - b.phys.totalTimeMs;
       if (a.phys.finished) return -1;
       if (b.phys.finished) return 1;
@@ -534,10 +627,19 @@ export class RaceEngine {
         bestLapMs: r.phys.bestLapMs,
         totalTimeMs: r.phys.totalTimeMs,
         finished: r.phys.finished,
+        eliminated: r.eliminated,
+        isFastestLap: r.id === fastestId,
+        points: FIA_POINTS[i] ?? 0,
         isPlayer: r.kind === 'player1' || r.kind === 'player2',
         isRemote: r.kind === 'remote',
         isAI: r.kind === 'ai',
-        gapText: i === 0 ? 'LEADER' : r.phys.finished ? 'FINISHED' : `+${Math.max(0.01, secGap).toFixed(2)}s`,
+        gapText: r.eliminated
+          ? 'OUT'
+          : i === 0
+            ? 'LEADER'
+            : r.phys.finished
+              ? 'FINISHED'
+              : `+${Math.max(0.01, secGap).toFixed(2)}s`,
       };
     });
   }
@@ -545,6 +647,7 @@ export class RaceEngine {
   private makeTelemetry(r: RacerEntity, input: CarInput, standings: StandingEntry[]): TelemetrySnapshot {
     const p = r.phys;
     const entry = standings.find((s) => s.id === r.id);
+    const fastest = standings.find((s) => s.isFastestLap)?.bestLapMs ?? 0;
     return {
       speedKmh: Math.round(p.speedAbs * 3.6),
       rpm: Math.round(p.rpm),
@@ -560,7 +663,7 @@ export class RaceEngine {
       tireTemp: [...p.tireTemp] as [number, number, number, number],
       tireWear: [...p.tireWear] as [number, number, number, number],
       tireCompound: r.config.tireCompound,
-      lap: p.lap,
+      lap: Math.max(1, p.lap),
       totalLaps: this.totalLaps,
       position: entry?.position ?? 1,
       totalCars: this.racers.length,
@@ -573,6 +676,14 @@ export class RaceEngine {
       surface: p.surface.toUpperCase(),
       gForceLat: p.gForceLat,
       gForceLon: p.gForceLon,
+      raceMode: this.raceMode,
+      elimTimerSec: this.raceMode === 'elimination' ? Math.ceil(this.elimCountdownSec) : undefined,
+      eliminated: r.eliminated,
+      slipstream: p.draftFactor,
+      fastestLapMs: fastest,
+      pitCooldown: this.pitTimerSec,
+      pingMs: this.gameMode === 'multiplayer' ? this.mp.pingMs : undefined,
+      statusBanner: this.statusBannerTimer > 0 ? this.statusBanner : undefined,
     };
   }
 
@@ -610,10 +721,38 @@ export class RaceEngine {
       if (this.raceClockMs > 2800 && this.raceClockMs < 3200) {
         this.track.setStartLights(0, false);
       }
+      if (this.statusBannerTimer > 0) this.statusBannerTimer = Math.max(0, this.statusBannerTimer - dt);
+      if (this.pitTimerSec > 0) this.pitTimerSec = Math.max(0, this.pitTimerSec - dt);
+
+      // Elimination Knockout Countdown!
+      if (this.raceMode === 'elimination' && !this.finishReported) {
+        const alive = this.racers.filter((r) => !r.eliminated);
+        if (alive.length > 1) {
+          this.elimCountdownSec -= dt;
+          if (this.elimCountdownSec <= 0) {
+            alive.sort((a, b) => (b.phys.lap + b.phys.s) - (a.phys.lap + a.phys.s));
+            const victim = alive[alive.length - 1];
+            victim.eliminated = true;
+            victim.elimOrder = ++this.elimCounter;
+            this.statusBanner = `ELIMINATED: ${victim.config.driverName}`;
+            this.statusBannerTimer = 2.6;
+            this.elimCountdownSec = 22;
+            const remaining = this.racers.filter((r) => !r.eliminated);
+            if (victim.kind === 'player1' || remaining.length <= 1) {
+              if (remaining.length === 1) {
+                remaining[0].phys.finished = true;
+                remaining[0].phys.totalTimeMs = this.raceClockMs;
+              }
+              this.finishReported = true;
+              this.callbacks.onFinish?.(this.getStandings());
+            }
+          }
+        }
+      }
     }
 
     // 3. Step Physics, AI, Remote Interpolation & Particles
-    const allPhys = this.racers.map((r) => r.phys);
+    const allPhys = this.racers.filter((r) => !r.eliminated).map((r) => r.phys);
     let p1Input: CarInput = { throttle: 0, brake: 0, steer: 0, drsToggle: false, ersHold: false };
     let p2Input: CarInput = { throttle: 0, brake: 0, steer: 0, drsToggle: false, ersHold: false };
 
@@ -623,8 +762,15 @@ export class RaceEngine {
       if (r.kind === 'remote') {
         if (r.targetRemote) {
           const tr = r.targetRemote;
-          r.phys.pos.lerp(new THREE.Vector3(tr.x, tr.y, tr.z), Math.min(1, dt * 14));
-          r.phys.yaw = lerp(r.phys.yaw, tr.yaw, Math.min(1, dt * 14));
+          const ageSec = Math.min(0.14, (performance.now() - (r.lastRemoteAt ?? performance.now())) / 1000);
+          const pred = new THREE.Vector3(
+            tr.x + tr.vx * ageSec * 0.65,
+            tr.y + tr.vy * ageSec * 0.35,
+            tr.z + tr.vz * ageSec * 0.65
+          );
+          r.phys.pos.lerp(pred, Math.min(1, dt * 16));
+          const dYaw = Math.atan2(Math.sin(tr.yaw - r.phys.yaw), Math.cos(tr.yaw - r.phys.yaw));
+          r.phys.yaw += dYaw * Math.min(1, dt * 16);
           r.phys.pitch = tr.pitch;
           r.phys.roll = tr.roll;
           r.phys.steerAngle = tr.steer;
@@ -635,6 +781,7 @@ export class RaceEngine {
           r.phys.s = tr.s;
           r.phys.bestLapMs = tr.bestLapMs;
           r.phys.finished = tr.finished;
+          r.eliminated = !!tr.eliminated;
           r.phys.totalTimeMs = tr.finishTimeMs;
           r.phys.sparking = tr.sparks;
         }
@@ -657,14 +804,17 @@ export class RaceEngine {
       }
 
       let inp: CarInput;
-      if (r.kind === 'player1') {
+      if (r.eliminated) {
+        inp = { throttle: 0, brake: 0.9, steer: 0, drsToggle: false, ersHold: false };
+      } else if (r.kind === 'player1') {
         inp = this.gameMode === 'splitscreen' ? this.readPlayer1SplitInput() : this.readPlayer1Input();
+        if (this.pitTimerSec > 0) inp = { ...inp, throttle: Math.min(inp.throttle, 0.32) };
         p1Input = inp;
       } else if (r.kind === 'player2') {
         inp = this.readPlayer2Input();
         p2Input = inp;
       } else {
-        inp = computeAIInput(r.phys, this.track, this.weather.state, r.aiSkill, r.aiLane, allPhys);
+        inp = computeAIInput(r.phys, this.track, this.weather.state, r.aiSkill, r.aiLane, allPhys, this.aiAggression);
       }
 
       const isHuman = r.kind === 'player1' || r.kind === 'player2';
@@ -762,6 +912,7 @@ export class RaceEngine {
           lap: r.phys.lap,
           s: r.phys.s,
           finished: r.phys.finished,
+          eliminated: r.eliminated,
           finishTimeMs: r.phys.totalTimeMs,
           bestLapMs: r.phys.bestLapMs,
           sparks: r.phys.sparking,
@@ -791,7 +942,12 @@ export class RaceEngine {
 
     this.hemiLight.color.copy(this.sky.skyColor);
     this.hemiLight.groundColor.copy(this.sky.groundColor);
-    this.hemiLight.intensity = 0.35 + dayFactor * 0.55 + this.weather.state.floodlights * 0.4;
+    this.hemiLight.intensity = 0.42 + dayFactor * 0.58 + this.weather.state.floodlights * 0.42;
+
+    // Position soft car-hero fill just behind and above the player car (never washes out the track or blooms!)
+    const p1Back = new THREE.Vector3(Math.sin(p1.phys.yaw), 0, Math.cos(p1.phys.yaw));
+    this.carHeroLight.position.copy(p1.phys.pos).addScaledVector(p1Back, 3.8).add(new THREE.Vector3(0, 2.45, 0));
+    this.carHeroLight.intensity = 8 + (1 - dayFactor) * 10 + this.weather.state.rainIntensity * 4;
 
     // 5. Render Primary View (+ optional Split-Screen P2 View!)
     const w = this.renderer.domElement.clientWidth || window.innerWidth;
